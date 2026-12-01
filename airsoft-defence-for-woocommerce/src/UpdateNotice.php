@@ -68,10 +68,11 @@ final class UpdateNotice
         ], 3 * DAY_IN_SECONDS);
     }
 
-    /** Show the latest applicable release to staff who can manage WooCommerce. */
+    /** Show the latest applicable release on the integration settings screen. */
     public function render(): void
     {
-        if (!current_user_can('manage_woocommerce')) {
+        if (get_current_screen()?->id !== 'woocommerce_page_adwc-settings'
+            || !current_user_can('manage_woocommerce')) {
             return;
         }
         $release = $this->availableRelease();

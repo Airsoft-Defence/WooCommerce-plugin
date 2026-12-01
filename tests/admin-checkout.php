@@ -14,6 +14,11 @@ require __DIR__ . '/smoke.php';
 require dirname(__DIR__) . '/airsoft-defence-for-woocommerce/src/Admin.php';
 
 $manager = true;
+$userId = 10;
+$blockedOrder = null;
+$hpos = false;
+$placeholder = false;
+$canEditOthers = true;
 $nonceValid = true;
 $capturedHooks = $assetCalls = [];
 $checkoutPage = true;
@@ -30,8 +35,25 @@ function add_submenu_page(string $parent, string $page, string $label, string $c
 {
     expect($parent === 'woocommerce' && $capability === 'manage_woocommerce' && $slug === 'adwc-settings', 'Incorrect settings menu placement.');
 }
-function current_user_can(string $capability): bool { return $capability === 'manage_woocommerce' && $GLOBALS['manager']; }
-function get_current_user_id(): int { return 10; }
+function current_user_can(string $capability, int $orderId = 0): bool
+{
+    if (!$GLOBALS['manager']) {
+        return false;
+    }
+    return match ($capability) {
+        'manage_woocommerce', 'edit_shop_orders' => true,
+        'edit_shop_order' => !$GLOBALS['placeholder'] && $orderId > 0 && $orderId !== $GLOBALS['blockedOrder'],
+        'edit_others_shop_orders' => $GLOBALS['canEditOthers'],
+        default => false,
+    };
+}
+function get_post_type(int $orderId): string { return $GLOBALS['placeholder'] ? 'shop_order_placehold' : 'shop_order'; }
+final class FixtureOrderUtil
+{
+    public static function custom_orders_table_usage_is_enabled(): bool { return $GLOBALS['hpos']; }
+}
+class_alias(FixtureOrderUtil::class, 'Automattic\WooCommerce\Utilities\OrderUtil');
+function get_current_user_id(): int { return $GLOBALS['userId']; }
 function wp_get_session_token(): string { return 'initiating-wordpress-session'; }
 function nocache_headers(): void {}
 function wp_die(string $message, string $title = '', array $options = []): never { finishRequest('error', $options['response'], $message); }
@@ -100,6 +122,8 @@ class AdminOrder extends WC_Order
 {
     public function __construct(private readonly int $id) {}
     public function get_id(): int { return $this->id; }
+    public function get_type(): string { return 'shop_order'; }
+    public function get_status(): string { return $this->status; }
     public function save_meta_data(): void
     {
         if (!empty($GLOBALS['delete_order_on_save'])) unset($GLOBALS['orders'][$this->id]);
@@ -142,6 +166,7 @@ $connection = new Connection();
 $service = new Orders($connection);
 $admin = new Admin($connection, $service);
 $admin->register();
+$service->register();
 $admin->menu();
 expect(isset($capturedHooks['admin_post_nopriv_adwc_oauth_callback'], $capturedHooks['wp_ajax_adwc_recheck']), 'Required admin routes are missing.');
 $admin->enqueueStyles();
@@ -205,7 +230,7 @@ expect($connection->settings()['environment'] === 'demo', 'The authorised activa
 
 // Reproduce a Production order shown after the retailer connects and switches to Demo.
 $_SERVER['REQUEST_METHOD'] = 'POST';
-$_POST = ['order_id' => 80, 'nonce' => 'adwc_recheck_80', 'member_id' => '00AB12CD34EF5'];
+$_POST = ['order_id' => '80', 'nonce' => 'adwc_recheck_80', 'member_id' => '00AB12CD34EF5'];
 $disconnected = response($admin->ajaxRecheck(...), 'json_success', 200);
 expect($disconnected['check_failed'] && $disconnected['environment'] === 'production'
     && str_contains($disconnected['html'], 'Production is disconnected')
@@ -234,18 +259,42 @@ $_POST = [];
 $service->saveClassicField($orders[81]);
 $service->initialCheck(81);
 $_SERVER['REQUEST_METHOD'] = 'POST';
-$_POST = ['order_id' => 81, 'nonce' => 'bad'];
+$beforeRejected = count($fixture_calls);
+foreach ([
+    [[], 403],
+    [['nonce' => 'bad'], 403],
+    [['nonce' => 'adwc_recheck_80'], 403],
+    [['nonce' => ['adwc_recheck_81']], 403],
+    [['order_id' => '-81', 'nonce' => 'adwc_recheck_81'], 400],
+    [['order_id' => ['81'], 'nonce' => 'adwc_recheck_81'], 400],
+    [['order_id' => '81-other', 'nonce' => 'adwc_recheck_81'], 400],
+    [['order_id' => '99999', 'nonce' => 'adwc_recheck_99999'], 404],
+] as [$fields, $expectedStatus]) {
+    $_POST = $fields + ['order_id' => '81'];
+    response($admin->ajaxRecheck(...), 'json_error', $expectedStatus);
+}
+$_POST = ['order_id' => '81', 'nonce' => 'adwc_recheck_81'];
+$blockedOrder = 81;
 response($admin->ajaxRecheck(...), 'json_error', 403);
-$_POST = ['order_id' => 81, 'nonce' => 'adwc_recheck_81', 'member_id' => ['invalid']];
+expect(page(static fn () => $admin->orderPanel($orders[81])) === '', 'An order-specific capability denial disclosed defence details.');
+$blockedOrder = null;
+expect(count($fixture_calls) === $beforeRejected && !$orders[81]->meta_exists(Orders::RECHECK),
+    'Rejected requests contacted Airsoft Defence or wrote an order result.');
+$_POST = ['order_id' => '81', 'nonce' => 'adwc_recheck_81', 'member_id' => ['invalid']];
 response($admin->ajaxRecheck(...), 'json_error', 409);
 $fixture_result = 'valid';
-$_POST = ['order_id' => 81, 'nonce' => 'adwc_recheck_81', 'member_id' => 'MEMBER123'];
+$_POST = ['order_id' => '81', 'nonce' => 'adwc_recheck_81', 'member_id' => 'MEMBER123'];
 $check = response($admin->ajaxRecheck(...), 'json_success', 200);
 expect(!$check['check_failed'] && $check['reference'] === 'MEMBER123' && $check['environment'] === 'demo'
     && str_contains($check['html'], 'Defence valid') && str_contains($check['html'], 'No member ID was provided at checkout.'),
     'The staff result must distinguish a missing checkout ID.');
 $_POST['member_id'] = 'UNKNOWN';
+$hpos = $placeholder = true;
+$canEditOthers = false;
+response($admin->ajaxRecheck(...), 'json_error', 403);
+$canEditOthers = true;
 response($admin->ajaxRecheck(...), 'json_success', 200);
+$hpos = $placeholder = false;
 $html = page(static fn () => $admin->orderPanel($orders[81]));
 expect(str_contains($html, 'Earlier rechecks') && str_contains($html, 'Member not verified'), 'Earlier results were missing in the order panel.');
 expect(str_contains(page(static fn () => $admin->orderPanel(new AdminOrder(82))), 'Choose an environment'), 'An older order must request its environment.');
@@ -298,10 +347,29 @@ unset($transients['adwc_hosted_attempt_demo']);
 
 $calls = count($fixture_calls);
 $manager = false;
-$_POST = ['order_id' => 81, 'nonce' => 'adwc_recheck_81', 'member_id' => 'MEMBER123'];
+$_POST = ['order_id' => '81', 'nonce' => 'adwc_recheck_81', 'member_id' => 'MEMBER123'];
 response($admin->ajaxRecheck(...), 'json_error', 403);
 expect(count($fixture_calls) === $calls, 'An unauthorised recheck contacted the API.');
+$userId = 0;
+$fixture_result = 'valid';
+foreach (['classic' => 85, 'block' => 86] as $checkout => $id) {
+    $order = $orders[$id] = new AdminOrder($id);
+    $order->status = 'on-hold';
+    if ($checkout === 'classic') {
+        $_POST = [Orders::FIELD => 'MEMBER123'];
+        $capturedHooks['woocommerce_checkout_create_order']($order);
+        $capturedHooks['woocommerce_checkout_order_processed']($id);
+    } else {
+        $_POST = [];
+        $order->update_meta_data('_wc_other/' . Orders::BLOCK_FIELD, 'MEMBER123');
+        $capturedHooks['woocommerce_store_api_checkout_order_processed']($order);
+    }
+    expect($order->get_meta(Orders::INITIAL)['status'] === 'valid' && !$order->paid && $order->status === 'on-hold',
+        'Guest ' . $checkout . ' checkout did not record verification while preserving offline payment.');
+}
+$userId = 10;
 $manager = true;
+$_POST = ['order_id' => '81', 'nonce' => 'adwc_recheck_81', 'member_id' => 'MEMBER123'];
 $fixture_result = 'invalid';
 $invalid = response($admin->ajaxRecheck(...), 'json_success', 200);
 expect(str_contains($invalid['html'], 'Defence invalid'), 'An invalid defence did not render correctly.');

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AirsoftDefence\WooCommerce;
 
+use Automattic\WooCommerce\Utilities\OrderUtil;
 use WC_Order;
 
 defined('ABSPATH') || exit;
@@ -456,7 +457,7 @@ final class Admin
         }
 
         $order = $object instanceof \WP_Post ? wc_get_order($object->ID) : $object;
-        if (!$order instanceof WC_Order || !$order->get_id()) {
+        if (!$order instanceof WC_Order || !$this->canEditOrder($order)) {
             return;
         }
 
@@ -470,7 +471,7 @@ final class Admin
             return;
         }
         $order = $object instanceof \WP_Post ? wc_get_order($object->ID) : $object;
-        if (!$order instanceof WC_Order) {
+        if (!$order instanceof WC_Order || !$this->canEditOrder($order)) {
             return;
         }
         wp_enqueue_script('adwc-admin', plugins_url('assets/admin.js', PLUGIN_FILE), [], VERSION, true);
@@ -508,9 +509,23 @@ final class Admin
         if (!current_user_can('manage_woocommerce') || sanitize_text_field(wp_unslash($_SERVER['REQUEST_METHOD'] ?? '')) !== 'POST') {
             wp_send_json_error(['message' => 'You cannot recheck this order.'], 403);
         }
-        $orderId = absint($_POST['order_id'] ?? 0);
-        if (!$orderId || !check_ajax_referer('adwc_recheck_' . $orderId, 'nonce', false)) {
+        // The validated order ID selects the nonce action. No order is read or changed before verification.
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing
+        $orderId = filter_var($this->input($_POST, 'order_id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($orderId === false) {
+            wp_send_json_error(['message' => 'Choose a valid order.'], 400);
+        }
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Reject missing and non-string nonce fields before core verification.
+        if (!is_string($_POST['nonce'] ?? null) || !check_ajax_referer('adwc_recheck_' . $orderId, 'nonce', false)) {
             wp_send_json_error(['message' => 'Refresh the order page before trying again.'], 403);
+        }
+
+        $order = wc_get_order($orderId);
+        if (!$order instanceof WC_Order || $order->get_type() !== 'shop_order') {
+            wp_send_json_error(['message' => 'The order is unavailable.'], 404);
+        }
+        if (!$this->canEditOrder($order)) {
+            wp_send_json_error(['message' => 'You cannot recheck this order.'], 403);
         }
         try {
             if ((isset($_POST['member_id']) && !is_string($_POST['member_id']))
@@ -539,6 +554,26 @@ final class Admin
         } catch (\Throwable $error) {
             wp_send_json_error(['message' => Connection::diagnostic($error)], 409);
         }
+    }
+
+    /** Apply the target order capability in either WooCommerce storage mode. */
+    private function canEditOrder(WC_Order $order): bool
+    {
+        $orderId = $order->get_id();
+        if ($orderId <= 0 || $order->get_type() !== 'shop_order' || $order->get_status() === 'trash') {
+            return false;
+        }
+        if (current_user_can('edit_shop_order', $orderId)) {
+            return true;
+        }
+
+        // WooCommerce before 10.7 cannot map the order meta capability for HPOS-only orders.
+        // Require the primitive order capabilities only when no real order post can be checked.
+        return version_compare(WC_VERSION, '10.7', '<')
+            && OrderUtil::custom_orders_table_usage_is_enabled()
+            && in_array(get_post_type($orderId), [false, 'shop_order_placehold'], true)
+            && current_user_can('edit_shop_orders')
+            && current_user_can('edit_others_shop_orders');
     }
 
     /** Render the order environment and check history, then return the latest staff outcome. */

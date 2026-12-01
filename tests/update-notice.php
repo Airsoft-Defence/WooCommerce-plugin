@@ -12,6 +12,7 @@ require __DIR__ . '/../airsoft-defence-for-woocommerce/src/UpdateNotice.php';
 $events = $cache = $dismissals = $requests = [];
 $user = 1;
 $canManage = true;
+$screen = 'woocommerce_page_adwc-settings';
 $response = [];
 
 final class Redirected extends \RuntimeException
@@ -39,6 +40,7 @@ function wp_remote_retrieve_body(array $response): string { return $response['bo
 function set_transient(string $key, array $release, int $ttl): void { $GLOBALS['cache'][$key] = $release; }
 function get_transient(string $key): array|false { return $GLOBALS['cache'][$key] ?? false; }
 function current_user_can(string $capability): bool { return $capability === 'manage_woocommerce' && $GLOBALS['canManage']; }
+function get_current_screen(): object { return (object) ['id' => $GLOBALS['screen']]; }
 function get_current_user_id(): int { return $GLOBALS['user']; }
 function get_user_option(string $key): string|false { return $GLOBALS['dismissals'][get_current_user_id()][$key] ?? false; }
 function update_user_option(int $user, string $key, string $value): void { $GLOBALS['dismissals'][$user][$key] = $value; }
@@ -98,6 +100,10 @@ verify($requests[0][0] === ADWC_UPDATE_FEED_URL && $requests[0][1]['redirection'
 $response['body'] = '{"version":"0.4.1"}';
 $notices->check();
 verify(str_contains(renderNotice($notices), '0.4.1 is available.'), 'Missing ordinary notice');
+foreach (['dashboard', 'plugins', 'woocommerce_page_wc-orders'] as $screen) {
+    verify(renderNotice($notices) === '', 'Release notice leaked onto an unrelated admin screen');
+}
+$screen = 'woocommerce_page_adwc-settings';
 dismissNotice($notices, '0.4.0');
 verify(renderNotice($notices) !== '', 'A stale form must not dismiss a newer release');
 dismissNotice($notices, '0.4.1');

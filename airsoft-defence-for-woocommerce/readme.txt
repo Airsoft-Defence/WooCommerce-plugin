@@ -3,7 +3,7 @@ Tags: woocommerce, checkout, airsoft, verification
 Requires at least: 6.4
 Requires PHP: 8.2
 Tested up to: 7.1
-Stable tag: 0.5.6
+Stable tag: 0.5.7
 License: MIT
 License URI: https://opensource.org/license/mit
 
@@ -36,6 +36,10 @@ If a site operator explicitly configures a release-notice feed, the plugin perio
 The bundled fallback is the reader build of [zxing-wasm 1.2.11](https://www.npmjs.com/package/zxing-wasm/v/1.2.11). Its [upstream repository](https://github.com/Sec-ant/zxing-wasm) provides the source and build instructions. The plugin bundles the IIFE reader and reader WASM, with the upstream CDN fallback removed and the JavaScript formatted using Prettier 3.6.2. The wrapper uses MIT and the underlying ZXing C++ portions use Apache 2.0. Licence texts are included in assets/zxing.
 
 == Changelog ==
+
+= 0.5.7 =
+* Require permission to edit the selected order before staff defence rechecks and reject invalid order IDs.
+* Limit update notices to Airsoft Defence settings and dependency notices to the Plugins screen.
 
 = 0.5.6 =
 * Add directory metadata and licence notices.

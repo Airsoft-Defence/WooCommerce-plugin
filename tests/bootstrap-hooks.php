@@ -21,6 +21,8 @@ namespace {
     $registered = [];
     $removedCron = [];
     $deactivate = null;
+    $screen = 'dashboard';
+    $canActivate = true;
 
     function add_action(string $hook, callable $callback, int $priority = 10): void { $GLOBALS['registered'][$hook][] = $callback; }
     function add_filter(string $hook, callable $callback, int $priority = 10, int $acceptedArgs = 1): void
@@ -28,6 +30,8 @@ namespace {
         $GLOBALS['registered'][$hook][] = $callback;
     }
     function register_deactivation_hook(string $file, callable $callback): void { $GLOBALS['deactivate'] = $callback; }
+    function get_current_screen(): object { return (object) ['id' => $GLOBALS['screen']]; }
+    function current_user_can(string $capability): bool { return $capability === 'activate_plugins' && $GLOBALS['canActivate']; }
     function wp_clear_scheduled_hook(string $hook): void { $GLOBALS['removedCron'][] = $hook; }
     function esc_html__(string $message, string $domain): string { return htmlspecialchars($message, ENT_QUOTES); }
     function requireHook(bool $ok, string $message): void {
@@ -40,6 +44,13 @@ namespace {
     requireHook(FeaturesUtil::$features['cart_checkout_blocks'][1] ?? false, 'Checkout Block support was not declared.');
 
     $registered['plugins_loaded'][0]();
+    foreach (['dashboard' => true, 'edit-post' => true, 'plugins' => false] as $screen => $canActivate) {
+        ob_start();
+        $registered['admin_notices'][0]();
+        requireHook(ob_get_clean() === '', 'A dependency notice reached an unrelated screen or user.');
+    }
+    $screen = 'plugins';
+    $canActivate = true;
     ob_start();
     $registered['admin_notices'][0]();
     requireHook(str_contains(ob_get_clean(), 'WooCommerce 7.9'), 'A missing dependency needed a clear admin notice.');

@@ -2,7 +2,7 @@
 
 This plugin captures a buyer’s Airsoft Defence member reference at checkout, checks submitted orders through the PHP Airsoft Defence Connector, and displays the result to retailer staff. The order panel retains the initial result and every manual recheck. It leaves payment, order status, refunds, and fulfilment decisions to WooCommerce and the retailer.
 
-This repository contains the source for **0.5.6**, the version prepared for WordPress.org review. See the [WordPress readme](airsoft-defence-for-woocommerce/readme.txt) for the changelog and external-service disclosures.
+This repository contains the source for **0.5.7**, prepared for WordPress.org review. See the [WordPress readme](airsoft-defence-for-woocommerce/readme.txt) for the changelog and external-service disclosures.
 
 ## Install and test on Demo
 
@@ -47,7 +47,7 @@ To add the camera button, open **WooCommerce → Airsoft Defence** and enable QR
 
 - Checkout captures the optional member ID in both checkout styles. QR scanning stays on the buyer’s device. It accepts Airsoft Defence member-profile QR URLs for the selected environment, keeps the player reference in the submitted field and shows **Member QR scanned** in its place. Use **Enter member ID instead** to clear the scan and return to manual entry. After Airsoft Defence resolves a scanned card, the order screen and staff recheck field show the readable member ID. The QR supplies a card reference at checkout. Camera access requires HTTPS and buyer permission. The decoder is bundled locally for browsers without native QR detection.
 - When a buyer submits an order with a member ID, the plugin records the initial lookup during checkout. It stores a timestamped snapshot in WooCommerce order metadata, including for offline and pending payments. A slow API can add time to checkout. A concurrent order lock can defer the check to WP-Cron. A blank member ID skips the automatic lookup. Staff can supply it later.
-- On the order, use **Save and check member ID** to enter a missing ID, correct it, or recheck the current one. Staff can check before or after payment. The panel preserves the checkout ID, initial automatic result and earlier staff checks. An older order without an environment needs an explicit Demo or Production choice on its first staff check.
+- On the order, use **Save and check member ID** to enter a missing ID, correct it, or recheck the current one. Staff with WooCommerce management and permission to edit that order can check before or after payment. The panel preserves the checkout ID, initial automatic result and earlier staff checks. An older order without an environment needs an explicit Demo or Production choice on its first staff check.
 - The integration uses the documented account details, exact member search, and defence status endpoints. It records the selected store and a local verification reference alongside each snapshot. The public API does not accept a store attribution parameter on the defence status endpoint or return an upstream lookup event ID for the order. The plugin does not claim those values as Airsoft Defence audit IDs.
 
 No extra player profile fields, camera images, passwords, or OAuth credentials are saved in order metadata. OAuth secret material is encrypted in a separate non-autoloaded WordPress option for each environment using the WordPress authentication salt. Rotating that salt requires reconnecting.
@@ -74,12 +74,12 @@ The endpoint should respond to an unauthenticated GET with HTTP 200 and a JSON o
 
 ```json
 {
-  "version": "0.5.7",
+  "version": "0.5.8",
   "security": true
 }
 ```
 
-The next admin visit schedules the first check, and WP-Cron runs subsequent checks daily. The request sends no retailer credentials, store details, or order information. It uses the same release feed regardless of the checkout environment. The release notice appears in WordPress admin for users who can manage WooCommerce. Dismissal applies to the current user and site. A later release, or a dismissed release newly flagged as a security update, shows a fresh notice. Updates are installed manually using the release ZIP.
+The next admin visit schedules the first check, and WP-Cron runs subsequent checks daily. The request sends no retailer credentials, store details, or order information. It uses the same release feed regardless of the checkout environment. The release notice appears on the Airsoft Defence settings screen for users who can manage WooCommerce. Dismissal applies to the current user and site. A later release, or a dismissed release newly flagged as a security update, shows a fresh notice. Updates are installed manually using the release ZIP.
 
 For a staging check, serve a sample response with a version above the installed one. Visit WordPress admin and let WP-Cron run, or run `wp cron event run adwc_check_release_feed` with WP-CLI after the event is scheduled. Dismiss the notice and reload, then change the version or set `security` to `true` on a previously dismissed normal release and run the event again.
 
