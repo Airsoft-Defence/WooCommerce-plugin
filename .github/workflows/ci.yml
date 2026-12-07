@@ -1,0 +1,126 @@
+name: WooCommerce Plugin CI
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Validate plugin
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          extensions: openssl
+          coverage: none
+          tools: none
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Check PHP syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          find airsoft-defence-for-woocommerce tests \
+            -type f -name '*.php' -print0 |
+          while IFS= read -r -d '' file; do
+            php -l "$file"
+          done
+
+      - name: Run PHP tests
+        run: php tests/run.php
+
+      - name: Run JavaScript tests
+        run: node --test tests/scanner.test.cjs
+
+      - name: Verify plugin version consistency
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          PLUGIN="airsoft-defence-for-woocommerce/airsoft-defence-for-woocommerce.php"
+          README="airsoft-defence-for-woocommerce/readme.txt"
+
+          HEADER_VERSION=$(sed -n \
+            's/^[[:space:]]*\* Version: \([0-9.]*\).*$/\1/p' \
+            "$PLUGIN" | head -n 1)
+
+          CONSTANT_VERSION=$(sed -n \
+            "s/^const VERSION = '\([^']*\)';/\1/p" \
+            "$PLUGIN" | head -n 1)
+
+          README_VERSION=$(sed -n \
+            's/^Stable tag: //p' "$README" | head -n 1)
+
+          echo "Plugin header: $HEADER_VERSION"
+          echo "PHP constant:  $CONSTANT_VERSION"
+          echo "Stable tag:    $README_VERSION"
+
+          test -n "$HEADER_VERSION"
+          test "$HEADER_VERSION" = "$CONSTANT_VERSION"
+          test "$HEADER_VERSION" = "$README_VERSION"
+
+      - name: Build plugin ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p dist
+
+          zip -qr \
+            dist/airsoft-defence-for-woocommerce.zip \
+            airsoft-defence-for-woocommerce \
+            -x '*/.DS_Store' \
+               '*/.git/*' \
+               '*/node_modules/*' \
+               '*/.env' \
+               '*/.env.*' \
+               '*.log'
+
+      - name: Validate ZIP structure
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ZIP="dist/airsoft-defence-for-woocommerce.zip"
+          SLUG="airsoft-defence-for-woocommerce"
+
+          unzip -t "$ZIP"
+
+          unzip -Z1 "$ZIP" |
+            grep -Fx "$SLUG/airsoft-defence-for-woocommerce.php"
+
+          unzip -Z1 "$ZIP" |
+            grep -Fx "$SLUG/readme.txt"
+
+          unzip -Z1 "$ZIP" |
+            grep -Fx "$SLUG/src/Orders.php"
+
+          unzip -Z1 "$ZIP" |
+            grep -Fx "$SLUG/lib/connector/src/Client.php"
+
+          echo "Plugin ZIP structure is valid."
+
+      - name: Upload installable ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: woocommerce-plugin-ci
+          path: dist/airsoft-defence-for-woocommerce.zip
+          retention-days: 14
+          if-no-files-found: error

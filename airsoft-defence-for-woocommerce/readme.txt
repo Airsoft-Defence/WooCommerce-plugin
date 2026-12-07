@@ -3,7 +3,7 @@ Tags: woocommerce, checkout, airsoft, verification
 Requires at least: 6.4
 Requires PHP: 8.2
 Tested up to: 7.1
-Stable tag: 0.5.7
+Stable tag: 0.5.8
 License: MIT
 License URI: https://opensource.org/license/mit
 

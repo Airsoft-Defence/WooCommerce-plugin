@@ -1,0 +1,139 @@
+name: Build WordPress Plugin Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Validate, package and publish
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout tagged source
+        uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          extensions: openssl
+          coverage: none
+          tools: none
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Validate release version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid version tag: $TAG"
+            exit 1
+          fi
+
+          PLUGIN="airsoft-defence-for-woocommerce/airsoft-defence-for-woocommerce.php"
+          README="airsoft-defence-for-woocommerce/readme.txt"
+
+          HEADER_VERSION=$(sed -n \
+            's/^[[:space:]]*\* Version: \([0-9.]*\).*$/\1/p' \
+            "$PLUGIN" | head -n 1)
+
+          CONSTANT_VERSION=$(sed -n \
+            "s/^const VERSION = '\([^']*\)';/\1/p" \
+            "$PLUGIN" | head -n 1)
+
+          README_VERSION=$(sed -n \
+            's/^Stable tag: //p' "$README" | head -n 1)
+
+          echo "Release tag:  $TAG"
+          echo "Plugin header: $HEADER_VERSION"
+          echo "PHP constant:  $CONSTANT_VERSION"
+          echo "Stable tag:    $README_VERSION"
+
+          if [[ "$VERSION" != "$HEADER_VERSION" ||
+                "$VERSION" != "$CONSTANT_VERSION" ||
+                "$VERSION" != "$README_VERSION" ]]; then
+            echo "::error::Release versions do not match."
+            exit 1
+          fi
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Check PHP syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          find airsoft-defence-for-woocommerce tests \
+            -type f -name '*.php' -print0 |
+          while IFS= read -r -d '' file; do
+            php -l "$file"
+          done
+
+      - name: Run PHP tests
+        run: php tests/run.php
+
+      - name: Run JavaScript tests
+        run: node --test tests/scanner.test.cjs
+
+      - name: Build installable plugin ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          PLUGIN_SLUG="airsoft-defence-for-woocommerce"
+          ZIP="$GITHUB_WORKSPACE/$PLUGIN_SLUG.zip"
+
+          zip -qr "$ZIP" "$PLUGIN_SLUG" \
+            -x '*/.DS_Store' \
+               '*/.git/*' \
+               '*/node_modules/*' \
+               '*/.env' \
+               '*/.env.*' \
+               '*.log'
+
+          unzip -t "$ZIP"
+
+          unzip -Z1 "$ZIP" |
+            grep -Fx "$PLUGIN_SLUG/airsoft-defence-for-woocommerce.php"
+
+          unzip -Z1 "$ZIP" |
+            grep -Fx "$PLUGIN_SLUG/readme.txt"
+
+          unzip -Z1 "$ZIP" |
+            grep -Fx "$PLUGIN_SLUG/src/Orders.php"
+
+          unzip -Z1 "$ZIP" |
+            grep -Fx "$PLUGIN_SLUG/lib/connector/src/Client.php"
+
+          echo "Installable plugin ZIP validated."
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          gh release create "$TAG" \
+            "airsoft-defence-for-woocommerce.zip" \
+            --title "$TAG" \
+            --generate-notes \
+            --verify-tag

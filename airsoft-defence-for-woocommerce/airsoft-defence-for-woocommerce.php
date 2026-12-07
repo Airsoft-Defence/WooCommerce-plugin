@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Airsoft Defence for WooCommerce
  * Description: Capture an Airsoft Defence member reference and verify submitted orders for retailer review.
- * Version: 0.5.7
+ * Version: 0.5.8
  * Requires at least: 6.4
  * Requires PHP: 8.2
  * Requires Plugins: woocommerce
@@ -18,7 +18,7 @@ namespace AirsoftDefence\WooCommerce;
 
 defined('ABSPATH') || exit;
 
-const VERSION = '0.5.7';
+const VERSION = '0.5.8';
 const PLUGIN_FILE = __FILE__;
 
 require __DIR__ . '/src/UpdateNotice.php';

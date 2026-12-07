@@ -1,0 +1,68 @@
+
+name: Deploy to WordPress.org SVN
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy WordPress plugin
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate plugin version
+        id: plugin_version
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          PLUGIN="airsoft-defence-for-woocommerce"
+
+          test -f "$PLUGIN/airsoft-defence-for-woocommerce.php"
+          test -f "$PLUGIN/readme.txt"
+
+          VERSION=$(sed -n \
+            's/^Stable tag: //p' "$PLUGIN/readme.txt" |
+            head -n 1)
+
+          HEADER_VERSION=$(sed -n \
+            's/^[[:space:]]*\* Version: \([0-9.]*\).*$/\1/p' \
+            "$PLUGIN/airsoft-defence-for-woocommerce.php" |
+            head -n 1)
+
+          CONSTANT_VERSION=$(sed -n \
+            "s/^const VERSION = '\([^']*\)';/\1/p" \
+            "$PLUGIN/airsoft-defence-for-woocommerce.php" |
+            head -n 1)
+
+          echo "Stable tag: $VERSION"
+          echo "Plugin header: $HEADER_VERSION"
+          echo "PHP constant: $CONSTANT_VERSION"
+
+          test -n "$VERSION"
+          test "$VERSION" = "$HEADER_VERSION"
+          test "$VERSION" = "$CONSTANT_VERSION"
+
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            test "$GITHUB_REF_NAME" = "v$VERSION"
+          fi
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy to WordPress.org
+        uses: 10up/action-wordpress-plugin-deploy@stable
+        env:
+          SLUG: airsoft-defence-for-woocommerce
+          BUILD_DIR: airsoft-defence-for-woocommerce
+          VERSION: ${{ steps.plugin_version.outputs.version }}
+          SVN_USERNAME: ${{ secrets.WORDPRESS_SVN_USERNAME }}
+          SVN_PASSWORD: ${{ secrets.WORDPRESS_SVN_PASSWORD }}
